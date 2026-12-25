@@ -1,0 +1,91 @@
+<resources>
+    <string name="app_name">Steel Front</string>
+    <string name="game_title">STEEL FRONT</string>
+    <string name="game_subtitle">TANK WAR</string>
+
+    <!-- Main Menu -->
+    <string name="btn_start_game">START GAME</string>
+    <string name="btn_settings">SETTINGS</string>
+    <string name="btn_about">ABOUT</string>
+    <string name="btn_contact_developer">CONTACT DEVELOPER</string>
+    <string name="menu_best_score">BEST SCORE</string>
+    <string name="menu_best_wave">BEST WAVE</string>
+    <string name="menu_offline_badge">OFFLINE READY</string>
+    <string name="contact_url">https://rubika.ir/joing/BCCGFDFIH0UKTZKYIHIEKTBYXYCNWDCL</string>
+    <string name="contact_open_error">No compatible app found to open this link.</string>
+
+    <!-- Navigation & Common -->
+    <string name="cd_back">Back</string>
+    <string name="cd_hero_art">Steel Front armored tank battle scene</string>
+    <string name="cd_pause">Pause game</string>
+    <string name="cd_rotate_left">Rotate tank left</string>
+    <string name="cd_rotate_right">Rotate tank right</string>
+    <string name="cd_fire">Fire cannon</string>
+    <string name="cd_joystick">Movement joystick. Drag up to move forward, down to reverse.</string>
+    <string name="btn_cancel">CANCEL</string>
+    <string name="btn_confirm">CONFIRM</string>
+
+    <!-- HUD -->
+    <string name="hud_blue_base">BLUE HQ</string>
+    <string name="hud_red_base">RED HQ</string>
+    <string name="hud_wave">WAVE</string>
+    <string name="hud_score">SCORE</string>
+    <string name="hud_hp">HP</string>
+    <string name="hud_fire">FIRE</string>
+    <string name="hud_left">L</string>
+    <string name="hud_right">R</string>
+
+    <!-- Pause & Match End -->
+    <string name="pause_title">PAUSED</string>
+    <string name="btn_resume">RESUME</string>
+    <string name="btn_restart">RESTART</string>
+    <string name="btn_main_menu">MAIN MENU</string>
+    <string name="victory_title">VICTORY</string>
+    <string name="victory_subtitle">RED COMMAND DESTROYED</string>
+    <string name="defeat_title">DEFEAT</string>
+    <string name="defeat_subtitle">BLUE COMMAND LOST</string>
+    <string name="final_score">FINAL SCORE</string>
+    <string name="wave_reached">WAVE REACHED</string>
+    <string name="new_record">NEW RECORD</string>
+    <string name="btn_play_again">PLAY AGAIN</string>
+
+    <!-- Rewarded Respawn -->
+    <string name="respawn_title">TANK DESTROYED</string>
+    <string name="respawn_subtitle">RESTORE WITH 300 HP TO CONTINUE</string>
+    <string name="btn_watch_ad_respawn">Watch Ad &amp; Respawn</string>
+    <string name="btn_retry_ad">RETRY</string>
+    <string name="ad_loading_message">Loading rewarded ad…</string>
+
+    <!-- Settings -->
+    <string name="settings_title">SETTINGS</string>
+    <string name="settings_audio_section">AUDIO</string>
+    <string name="settings_sfx">Sound Effects</string>
+    <string name="settings_sfx_desc">Cannon fire, impacts, explosions, and engine rumble</string>
+    <string name="settings_music">Background Music</string>
+    <string name="settings_music_desc">Tactical battlefield percussion loop</string>
+    <string name="settings_graphics_section">GRAPHICS</string>
+    <string name="settings_quality">Graphics Quality</string>
+    <string name="settings_quality_desc">Lower settings improve frame rate on older devices</string>
+    <string name="quality_low">LOW</string>
+    <string name="quality_medium">MEDIUM</string>
+    <string name="quality_high">HIGH</string>
+    <string name="settings_controls_section">CONTROLS</string>
+    <string name="settings_sensitivity">Control Sensitivity</string>
+    <string name="settings_sensitivity_desc">Adjust steering turn rate and joystick response</string>
+    <string name="settings_data_section">DATA</string>
+    <string name="settings_reset_data">RESET GAME DATA</string>
+    <string name="settings_reset_desc">Clears saved high scores and restores default settings</string>
+    <string name="reset_dialog_title">Reset Game Data?</string>
+    <string name="reset_dialog_body">This will permanently clear your saved best score, best wave, and reset all settings to default.</string>
+    <string name="reset_done_msg">Game data has been reset.</string>
+
+    <!-- About -->
+    <string name="about_title">ABOUT</string>
+    <string name="about_version_label">VERSION</string>
+    <string name="about_developer_label">DEVELOPER</string>
+    <string name="about_developer_value">Independent Steel Front Development Team</string>
+    <string name="about_desc_label">OVERVIEW</string>
+    <string name="about_description">Steel Front: Tank War is a native top-down 2D tactical tank battle game built for smooth offline play. Command your blue armored tank alongside three autonomous allied tanks across a wide contested battlefield. Hold the line, coordinate with your squad, survive escalating enemy waves, and destroy the red command base to achieve victory.</string>
+    <string name="about_privacy_label">PRIVACY &amp; OFFLINE PLAY</string>
+    <string name="about_privacy_body">This game runs 100% offline with zero advertisements, zero analytics, and zero tracking. No account or internet connection is required. Only your local settings and high scores are stored on this device.</string>
+</resources>

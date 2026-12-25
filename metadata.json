@@ -1,0 +1,6 @@
+{
+  "name": "Steel Front",
+  "description": "Offline top-down 2D tactical tank battle game with blue and red teams, AI squads, enemy waves, and large scrolling battlefield.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
