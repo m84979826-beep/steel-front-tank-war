@@ -128,7 +128,8 @@ data class Projectile(
     var angle: Float = 0f,
     var damage: Float = 0f,
     var life: Float = 0f,
-    var radius: Float = GameConfig.PROJECTILE_RADIUS
+    var radius: Float = GameConfig.PROJECTILE_RADIUS,
+    var isExplosive: Boolean = false
 )
 
 data class Particle(
@@ -217,5 +218,11 @@ data class HudSnapshot(
     val bestScore: Int = 0,
     val matchSeconds: Int = 0,
     val waveBannerText: String = "",
-    val waveBannerAlpha: Float = 0f
+    val waveBannerAlpha: Float = 0f,
+    val difficulty: GameDifficulty = GameDifficulty.MEDIUM,
+    val respawnAdsCompleted: Int = 0,
+    val respawnAdsRequired: Int = GameDifficulty.MEDIUM.respawnAdsRequired,
+    val explosiveAmmo: Int = GameConfig.PLAYER_EXPLOSIVE_MAX_AMMO,
+    val explosiveMaxAmmo: Int = GameConfig.PLAYER_EXPLOSIVE_MAX_AMMO,
+    val explosiveReady: Boolean = true
 )

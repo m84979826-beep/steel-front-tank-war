@@ -20,10 +20,12 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.ads.RewardPurpose
 import com.example.ads.RewardedAdManager
 import com.example.ads.RewardedAdUiState
 import com.example.audio.AudioManager
 import com.example.data.SettingsManager
+import com.example.game.GameDifficulty
 import com.example.game.GameEngine
 import com.example.game.MatchPhase
 import com.example.ui.screens.AboutScreen
@@ -47,6 +49,9 @@ class MainActivity : ComponentActivity() {
     private lateinit var rewardedAdManager: RewardedAdManager
 
     private var currentDestination by mutableStateOf(AppDestination.MENU)
+    // Session-only difficulty: always defaults to MEDIUM on cold app launch
+    private var selectedDifficulty by mutableStateOf(GameDifficulty.MEDIUM)
+    private var showAmmoRefillDialog by mutableStateOf(false)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -56,10 +61,26 @@ class MainActivity : ComponentActivity() {
         settingsManager = SettingsManager(this)
         audioManager = AudioManager(this, settingsManager)
         gameEngine = GameEngine(settingsManager, audioManager)
+        gameEngine.setDifficulty(selectedDifficulty)
         rewardedAdManager = RewardedAdManager(
             context = this,
-            onRewardConfirmed = {
-                gameEngine.respawnPlayerFromRewardedAd()
+            onRewardConfirmed = { purpose ->
+                when (purpose) {
+                    RewardPurpose.RESPAWN -> {
+                        gameEngine.recordRespawnAdReward()
+                    }
+                    RewardPurpose.EXPLOSIVE_AMMO -> {
+                        val added = gameEngine.grantExplosiveAmmoFromAd()
+                        if (added) {
+                            val newCount = gameEngine.hudState.value.explosiveAmmo
+                            Toast.makeText(
+                                this,
+                                getString(R.string.ammo_added_toast, newCount),
+                                Toast.LENGTH_SHORT
+                            ).show()
+                        }
+                    }
+                }
             },
             onAdShowingChanged = { showing ->
                 if (showing) {
@@ -78,18 +99,43 @@ class MainActivity : ComponentActivity() {
                 AppContent(
                     destination = currentDestination,
                     settings = settings,
+                    selectedDifficulty = selectedDifficulty,
                     adUiState = adUiState,
+                    showAmmoRefillDialog = showAmmoRefillDialog,
                     engine = gameEngine,
+                    onDifficultySelected = { diff ->
+                        audioManager.playClick()
+                        selectedDifficulty = diff
+                        gameEngine.setDifficulty(diff)
+                    },
                     onWatchAdRespawn = {
                         audioManager.playClick()
-                        rewardedAdManager.requestRewardedRespawnAd()
+                        rewardedAdManager.requestRewardedAd(RewardPurpose.RESPAWN)
+                    },
+                    onOpenAmmoRefill = {
+                        audioManager.playClick()
+                        rewardedAdManager.resetAdUiState()
+                        gameEngine.pauseMatch()
+                        showAmmoRefillDialog = true
+                    },
+                    onWatchAdAmmo = {
+                        audioManager.playClick()
+                        rewardedAdManager.requestRewardedAd(RewardPurpose.EXPLOSIVE_AMMO)
+                    },
+                    onDismissAmmoRefill = {
+                        audioManager.playClick()
+                        rewardedAdManager.resetAdUiState()
+                        showAmmoRefillDialog = false
+                        gameEngine.resumeMatch()
                     },
                     onResetAdState = {
-                        rewardedAdManager.resetForRespawnPrompt()
+                        rewardedAdManager.resetAdUiState()
                     },
                     onStartGame = {
                         audioManager.playClick()
-                        rewardedAdManager.resetForRespawnPrompt()
+                        showAmmoRefillDialog = false
+                        rewardedAdManager.resetAdUiState()
+                        gameEngine.setDifficulty(selectedDifficulty)
                         navigateTo(AppDestination.GAMEPLAY)
                         gameEngine.startNewMatch()
                     },
@@ -103,6 +149,8 @@ class MainActivity : ComponentActivity() {
                     },
                     onBackToMenu = {
                         audioManager.playClick()
+                        showAmmoRefillDialog = false
+                        rewardedAdManager.resetAdUiState()
                         gameEngine.returnToMenu()
                         audioManager.pauseAll()
                         navigateTo(AppDestination.MENU)
@@ -147,7 +195,9 @@ class MainActivity : ComponentActivity() {
                     },
                     onRestartGame = {
                         audioManager.playClick()
-                        rewardedAdManager.resetForRespawnPrompt()
+                        showAmmoRefillDialog = false
+                        rewardedAdManager.resetAdUiState()
+                        gameEngine.setDifficulty(selectedDifficulty)
                         gameEngine.startNewMatch()
                     }
                 )
@@ -217,9 +267,15 @@ class MainActivity : ComponentActivity() {
 private fun AppContent(
     destination: AppDestination,
     settings: com.example.data.GameSettings,
+    selectedDifficulty: GameDifficulty,
     adUiState: RewardedAdUiState,
+    showAmmoRefillDialog: Boolean,
     engine: GameEngine,
+    onDifficultySelected: (GameDifficulty) -> Unit,
     onWatchAdRespawn: () -> Unit,
+    onOpenAmmoRefill: () -> Unit,
+    onWatchAdAmmo: () -> Unit,
+    onDismissAmmoRefill: () -> Unit,
     onResetAdState: () -> Unit,
     onStartGame: () -> Unit,
     onOpenSettings: () -> Unit,
@@ -243,6 +299,8 @@ private fun AppContent(
         when (screen) {
             AppDestination.MENU -> MainMenuScreen(
                 settings = settings,
+                selectedDifficulty = selectedDifficulty,
+                onDifficultySelected = onDifficultySelected,
                 onStartGame = onStartGame,
                 onOpenSettings = onOpenSettings,
                 onOpenAbout = onOpenAbout,
@@ -266,7 +324,11 @@ private fun AppContent(
             AppDestination.GAMEPLAY -> GameplayScreen(
                 engine = engine,
                 adUiState = adUiState,
+                showAmmoRefillDialog = showAmmoRefillDialog,
                 onWatchAdRespawn = onWatchAdRespawn,
+                onOpenAmmoRefill = onOpenAmmoRefill,
+                onWatchAdAmmo = onWatchAdAmmo,
+                onDismissAmmoRefill = onDismissAmmoRefill,
                 onResetAdState = onResetAdState,
                 onPause = onPauseGame,
                 onResume = onResumeGame,

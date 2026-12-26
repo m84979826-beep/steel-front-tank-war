@@ -61,6 +61,17 @@ class GameEngine(
     private var isNewRecord: Boolean = false
     private val rng = Random(991)
 
+    // Session-only difficulty (always starts on MEDIUM at cold launch; never resets saved score)
+    var currentDifficulty: GameDifficulty = GameDifficulty.MEDIUM
+        private set
+
+    // Multi-ad respawn progress for current death
+    private var respawnAdsCompleted: Int = 0
+
+    // Player-exclusive special explosive ammunition (max 3 shots)
+    private var explosiveAmmo: Int = GameConfig.PLAYER_EXPLOSIVE_MAX_AMMO
+    private var explosiveCooldownTimer: Float = 0f
+
     private val _hudState = MutableStateFlow(HudSnapshot())
     val hudState: StateFlow<HudSnapshot> = _hudState.asStateFlow()
 
@@ -69,6 +80,13 @@ class GameEngine(
 
     init {
         resetWorldEntities()
+    }
+
+    fun setDifficulty(difficulty: GameDifficulty) {
+        synchronized(stateLock) {
+            currentDifficulty = difficulty
+            emitHudSnapshot()
+        }
     }
 
     fun startNewMatch() {
@@ -86,6 +104,9 @@ class GameEngine(
                 phase = MatchPhase.PAUSED
                 playerInput = PlayerInput()
                 audioManager.setEngineActive(false)
+                if (score > 0) {
+                    settingsManager.saveLiveScore(score, waveManager.currentWave)
+                }
                 emitHudSnapshot()
             }
         }
@@ -102,6 +123,9 @@ class GameEngine(
 
     fun returnToMenu() {
         synchronized(stateLock) {
+            if (score > 0) {
+                settingsManager.saveLiveScore(score, waveManager.currentWave)
+            }
             phase = MatchPhase.MENU
             playerInput = PlayerInput()
             audioManager.setEngineActive(false)
@@ -110,12 +134,33 @@ class GameEngine(
     }
 
     /**
+     * Records one verified Adivery rewarded ad completion during the respawn screen.
+     * Respawns the player with exactly 300 HP ONLY once the required count for the
+     * active difficulty (Easy=4, Medium=3, Hard=2, Very Hard=1) is reached.
+     * Returns true when this callback completed the respawn.
+     */
+    fun recordRespawnAdReward(): Boolean {
+        synchronized(stateLock) {
+            if (phase != MatchPhase.PLAYER_DESTROYED) return false
+            respawnAdsCompleted = (respawnAdsCompleted + 1)
+                .coerceAtMost(currentDifficulty.respawnAdsRequired)
+            if (respawnAdsCompleted >= currentDifficulty.respawnAdsRequired) {
+                respawnPlayerFromRewardedAd()
+                return true
+            }
+            emitHudSnapshot()
+            return false
+        }
+    }
+
+    /**
      * Respawns the player tank with exactly 300 HP and resumes battle.
-     * Must only be called after Adivery confirms rewarded ad completion.
+     * Must only be called after Adivery confirms the required rewarded ad completions.
      */
     fun respawnPlayerFromRewardedAd() {
         synchronized(stateLock) {
             if (phase != MatchPhase.PLAYER_DESTROYED) return
+            respawnAdsCompleted = 0
             playerTank.maxHp = GameConfig.PLAYER_MAX_HP
             respawnTank(playerTank)
             playerTank.hp = GameConfig.PLAYER_MAX_HP
@@ -126,9 +171,68 @@ class GameEngine(
         }
     }
 
+    /**
+     * Grants exactly one special explosive shot after a verified Adivery reward callback.
+     * Never exceeds PLAYER_EXPLOSIVE_MAX_AMMO (3).
+     */
+    fun grantExplosiveAmmoFromAd(): Boolean {
+        synchronized(stateLock) {
+            if (explosiveAmmo >= GameConfig.PLAYER_EXPLOSIVE_MAX_AMMO) return false
+            explosiveAmmo = (explosiveAmmo + 1).coerceAtMost(GameConfig.PLAYER_EXPLOSIVE_MAX_AMMO)
+            emitHudSnapshot()
+            return true
+        }
+    }
+
+    /**
+     * Player-exclusive edge-triggered special explosive shot.
+     * Consumes exactly 1 shot and deals exactly 50 damage to enemy tanks.
+     */
+    fun fireExplosiveShot(): Boolean {
+        synchronized(stateLock) {
+            if (phase != MatchPhase.PLAYING || !playerTank.alive) return false
+            if (explosiveAmmo <= 0 || explosiveCooldownTimer > 0f) return false
+
+            val p = obtainProjectile() ?: return false
+            val muzzleDist = playerTank.radius + 16f
+            val mx = playerTank.x + cos(playerTank.turretAngle) * muzzleDist
+            val my = playerTank.y + sin(playerTank.turretAngle) * muzzleDist
+
+            p.active = true
+            p.team = Team.BLUE
+            p.ownerId = playerTank.id
+            p.x = mx
+            p.y = my
+            p.prevX = mx
+            p.prevY = my
+            p.angle = playerTank.turretAngle
+            p.vx = cos(playerTank.turretAngle) * GameConfig.PLAYER_EXPLOSIVE_SPEED
+            p.vy = sin(playerTank.turretAngle) * GameConfig.PLAYER_EXPLOSIVE_SPEED
+            p.damage = GameConfig.PLAYER_EXPLOSIVE_DAMAGE
+            p.life = GameConfig.PROJECTILE_MAX_LIFE
+            p.radius = GameConfig.PLAYER_EXPLOSIVE_RADIUS
+            p.isExplosive = true
+
+            explosiveAmmo--
+            explosiveCooldownTimer = GameConfig.PLAYER_EXPLOSIVE_COOLDOWN
+            playerTank.recoil = 10.5f
+            playerTank.muzzleFlash = 1.25f
+
+            spawnMuzzleSmoke(mx, my, playerTank.turretAngle, Team.BLUE)
+            spawnParticle(mx, my, 0f, 0f, 7f, 26f, 0.25f, 0xFFFF9800.toInt(), true)
+            audioManager.playFire(1.0f)
+            camera.addShake(5.4f)
+            emitHudSnapshot()
+            return true
+        }
+    }
+
     private fun resetWorldEntities() {
         tanks.clear()
-        for (p in projectiles) p.active = false
+        for (p in projectiles) {
+            p.active = false
+            p.isExplosive = false
+        }
         for (pt in particles) pt.active = false
         for (tm in trackMarks) tm.active = false
         for (ft in floatingTexts) ft.active = false
@@ -143,6 +247,9 @@ class GameEngine(
         reinforcementTimer = 0f
         reinforcementSlot = 0
         isNewRecord = false
+        respawnAdsCompleted = 0
+        explosiveAmmo = GameConfig.PLAYER_EXPLOSIVE_MAX_AMMO
+        explosiveCooldownTimer = 0f
 
         blueBase = BaseStructure(
             team = Team.BLUE,
@@ -207,9 +314,9 @@ class GameEngine(
             hp = 100f, speed = 132f, damage = 25f, cooldown = 0.98f
         )
 
-        // Exactly 5 enemy red AI tanks in Wave 1
+        // Exactly 5 enemy red AI tanks in Wave 1 with HP set by current difficulty
         waveManager.reset()
-        tanks += waveManager.buildInitialWaveEnemies()
+        tanks += waveManager.buildInitialWaveEnemies(currentDifficulty.enemyHp)
 
         camera.snapTo(playerTank.x, playerTank.y)
     }
@@ -318,6 +425,9 @@ class GameEngine(
 
     private fun updatePlayer(dt: Float, sensitivity: Float) {
         val t = playerTank
+        if (explosiveCooldownTimer > 0f) {
+            explosiveCooldownTimer = (explosiveCooldownTimer - dt).coerceAtLeast(0f)
+        }
         if (!t.alive) {
             audioManager.setEngineActive(false)
             return
@@ -452,7 +562,7 @@ class GameEngine(
             reinforcementTimer += dt
             if (reinforcementTimer >= 2.2f) {
                 reinforcementTimer = 0f
-                val newcomer = waveManager.spawnReinforcement(reinforcementSlot++)
+                val newcomer = waveManager.spawnReinforcement(reinforcementSlot++, currentDifficulty.enemyHp)
                 tanks += newcomer
                 spawnSpawnRing(newcomer.x, newcomer.y, Team.RED)
             }
@@ -478,6 +588,7 @@ class GameEngine(
         p.damage = shooter.damage
         p.life = GameConfig.PROJECTILE_MAX_LIFE
         p.radius = if (shooter.role == TankRole.ENEMY_HEAVY) 7f else GameConfig.PROJECTILE_RADIUS
+        p.isExplosive = false
 
         shooter.fireTimer = shooter.fireCooldown
         shooter.recoil = 7.5f
@@ -551,14 +662,31 @@ class GameEngine(
     }
 
     private fun damageTank(target: Tank, p: Projectile) {
-        target.hp -= p.damage
+        val appliedDamage = if (p.isExplosive && target.team == Team.RED) {
+            GameConfig.PLAYER_EXPLOSIVE_DAMAGE
+        } else {
+            p.damage
+        }
+        target.hp -= appliedDamage
         target.hitFlash = 1.0f
-        spawnImpactSparks(p.x, p.y, if (target.team == Team.RED) 0xFFFF7043.toInt() else 0xFF64B5F6.toInt())
+
+        if (p.isExplosive) {
+            spawnExplosion(p.x, p.y, 1.35f)
+            camera.addShake(8.0f)
+            audioManager.playExplosion(0.85f)
+        } else {
+            spawnImpactSparks(p.x, p.y, if (target.team == Team.RED) 0xFFFF7043.toInt() else 0xFF64B5F6.toInt())
+        }
+
         spawnFloatingText(
             target.x + (rng.nextFloat() - 0.5f) * 20f,
             target.y - target.radius - 8f,
-            "-${p.damage.toInt()}",
-            if (target.team == Team.RED) 0xFFFFD54F.toInt() else 0xFFFF6B6B.toInt()
+            if (p.isExplosive) "-${appliedDamage.toInt()}!" else "-${appliedDamage.toInt()}",
+            when {
+                p.isExplosive -> 0xFFFF8F00.toInt()
+                target.team == Team.RED -> 0xFFFFD54F.toInt()
+                else -> 0xFFFF6B6B.toInt()
+            }
         )
 
         val d = hypot(target.x - playerTank.x, target.y - playerTank.y)
@@ -567,9 +695,11 @@ class GameEngine(
             target.alive = false
             target.currentMoveAmount = 0f
             spawnExplosion(target.x, target.y, if (target.role == TankRole.ENEMY_HEAVY) 1.45f else 1.0f)
-            if (d < 1050f) {
+            if (d < 1050f && !p.isExplosive) {
                 audioManager.playExplosion((1f - d / 1050f).coerceIn(0.2f, 1.0f))
                 camera.addShake(if (target.role == TankRole.PLAYER) 14f else 6.5f)
+            } else if (target.role == TankRole.PLAYER) {
+                camera.addShake(14f)
             }
 
             if (target.team == Team.RED) {
@@ -581,18 +711,21 @@ class GameEngine(
                     score += GameConfig.SCORE_WAVE_CLEAR_BONUS
                     spawnFloatingText(playerTank.x, playerTank.y - 54f, "WAVE BONUS +${GameConfig.SCORE_WAVE_CLEAR_BONUS}", 0xFF64B5F6.toInt())
                 }
+                settingsManager.saveLiveScore(score, waveManager.currentWave)
             } else {
                 if (target.role == TankRole.PLAYER) {
                     target.respawnTimer = 0f
+                    respawnAdsCompleted = 0
                     playerInput = PlayerInput()
                     audioManager.setEngineActive(false)
+                    settingsManager.saveLiveScore(score, waveManager.currentWave)
                     phase = MatchPhase.PLAYER_DESTROYED
                     emitHudSnapshot()
                 } else {
                     target.respawnTimer = GameConfig.FRIENDLY_RESPAWN_DELAY
                 }
             }
-        } else if (d < 850f) {
+        } else if (d < 850f && !p.isExplosive) {
             audioManager.playImpact((1f - d / 850f) * 0.7f)
             if (target.role == TankRole.PLAYER) {
                 camera.addShake(4.2f)
@@ -603,9 +736,15 @@ class GameEngine(
     private fun damageBase(base: BaseStructure, p: Projectile) {
         base.hp = (base.hp - p.damage).coerceAtLeast(0f)
         base.hitFlash = 1.0f
-        spawnImpactSparks(p.x, p.y, 0xFFFFB74D.toInt())
+        if (p.isExplosive) {
+            spawnExplosion(p.x, p.y, 1.2f)
+            audioManager.playExplosion(0.8f)
+        } else {
+            spawnImpactSparks(p.x, p.y, 0xFFFFB74D.toInt())
+        }
         if (base.team == Team.RED && p.team == Team.BLUE) {
             score += GameConfig.SCORE_BASE_HIT_BONUS
+            settingsManager.saveLiveScore(score, waveManager.currentWave)
         }
         spawnFloatingText(
             p.x, p.y - 18f,
@@ -806,7 +945,7 @@ class GameEngine(
     }
 
     private fun spawnFloatingText(x: Float, y: Float, text: String, color: Int) {
-        if (quality == GraphicsQuality.LOW) return
+        if (!quality.drawFloatingText) return
         val idx = textCursor % floatingTexts.size
         textCursor = (textCursor + 1) % floatingTexts.size
         val ft = floatingTexts[idx]
@@ -852,7 +991,13 @@ class GameEngine(
             bestScore = settingsManager.settings.value.bestScore,
             matchSeconds = matchTimeSeconds.toInt(),
             waveBannerText = waveManager.bannerText,
-            waveBannerAlpha = waveManager.bannerAlpha
+            waveBannerAlpha = waveManager.bannerAlpha,
+            difficulty = currentDifficulty,
+            respawnAdsCompleted = respawnAdsCompleted,
+            respawnAdsRequired = currentDifficulty.respawnAdsRequired,
+            explosiveAmmo = explosiveAmmo,
+            explosiveMaxAmmo = GameConfig.PLAYER_EXPLOSIVE_MAX_AMMO,
+            explosiveReady = explosiveAmmo > 0 && explosiveCooldownTimer <= 0f
         )
     }
 }

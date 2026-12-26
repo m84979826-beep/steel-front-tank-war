@@ -207,6 +207,18 @@ fun SettingsScreen(
                                 }
                             }
                         }
+                        Spacer(Modifier.height(10.dp))
+                        val detailText = when (settings.graphicsQuality) {
+                            GraphicsQuality.LOW -> stringResource(R.string.quality_low_detail)
+                            GraphicsQuality.MEDIUM -> stringResource(R.string.quality_medium_detail)
+                            GraphicsQuality.HIGH -> stringResource(R.string.quality_high_detail)
+                        }
+                        Text(
+                            text = detailText,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = SteelMuted,
+                            modifier = Modifier.testTag("quality_active_detail")
+                        )
                     }
                 }
 

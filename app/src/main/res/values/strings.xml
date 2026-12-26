@@ -9,10 +9,20 @@
     <string name="btn_about">ABOUT</string>
     <string name="btn_contact_developer">CONTACT DEVELOPER</string>
     <string name="menu_best_score">BEST SCORE</string>
+    <string name="menu_last_score">LAST SCORE</string>
     <string name="menu_best_wave">BEST WAVE</string>
     <string name="menu_offline_badge">OFFLINE READY</string>
     <string name="contact_url">https://rubika.ir/joing/BCCGFDFIH0UKTZKYIHIEKTBYXYCNWDCL</string>
     <string name="contact_open_error">No compatible app found to open this link.</string>
+
+    <!-- Difficulty -->
+    <string name="difficulty_label">DIFFICULTY</string>
+    <string name="difficulty_easy">Easy</string>
+    <string name="difficulty_medium">Medium</string>
+    <string name="difficulty_hard">Hard</string>
+    <string name="difficulty_very_hard">Very Hard</string>
+    <string name="difficulty_meta">%1$d HP • %2$d Ads</string>
+    <string name="difficulty_meta_single">%1$d HP • 1 Ad</string>
 
     <!-- Navigation & Common -->
     <string name="cd_back">Back</string>
@@ -21,6 +31,10 @@
     <string name="cd_rotate_left">Rotate tank left</string>
     <string name="cd_rotate_right">Rotate tank right</string>
     <string name="cd_fire">Fire cannon</string>
+    <string name="cd_fire_left">Fire normal cannon (left control)</string>
+    <string name="cd_fire_right">Fire normal cannon (right control)</string>
+    <string name="cd_fire_explosive">Fire special explosive shell</string>
+    <string name="cd_refill_ammo">Watch ad to refill 1 special explosive shot</string>
     <string name="cd_joystick">Movement joystick. Drag up to move forward, down to reverse.</string>
     <string name="btn_cancel">CANCEL</string>
     <string name="btn_confirm">CONFIRM</string>
@@ -32,8 +46,10 @@
     <string name="hud_score">SCORE</string>
     <string name="hud_hp">HP</string>
     <string name="hud_fire">FIRE</string>
+    <string name="hud_blast">BLAST</string>
     <string name="hud_left">L</string>
     <string name="hud_right">R</string>
+    <string name="ammo_refill_short">+1 AD</string>
 
     <!-- Pause & Match End -->
     <string name="pause_title">PAUSED</string>
@@ -52,9 +68,20 @@
     <!-- Rewarded Respawn -->
     <string name="respawn_title">TANK DESTROYED</string>
     <string name="respawn_subtitle">RESTORE WITH 300 HP TO CONTINUE</string>
+    <string name="respawn_ads_progress">Ads completed: %1$d / %2$d</string>
     <string name="btn_watch_ad_respawn">Watch Ad &amp; Respawn</string>
+    <string name="btn_watch_next_ad">Watch Ad (%1$d/%2$d)</string>
     <string name="btn_retry_ad">RETRY</string>
     <string name="ad_loading_message">Loading rewarded ad…</string>
+
+    <!-- Special Explosive Ammo Refill -->
+    <string name="ammo_dialog_title">EXPLOSIVE AMMO</string>
+    <string name="ammo_dialog_subtitle">PLAYER-EXCLUSIVE • 50 DMG PER HIT</string>
+    <string name="ammo_dialog_status">Ammo: %1$d / %2$d</string>
+    <string name="ammo_dialog_hint">1 completed rewarded ad grants +1 explosive shot (max 3).</string>
+    <string name="btn_watch_ad_ammo">Watch Ad (+1 Shot)</string>
+    <string name="ammo_full_msg">Explosive ammo is full (3/3).</string>
+    <string name="ammo_added_toast">+1 Explosive shot added (%1$d/3)</string>
 
     <!-- Settings -->
     <string name="settings_title">SETTINGS</string>
@@ -69,6 +96,9 @@
     <string name="quality_low">LOW</string>
     <string name="quality_medium">MEDIUM</string>
     <string name="quality_high">HIGH</string>
+    <string name="quality_low_detail">No anti-aliasing, shadows, track marks, tracers, decals, or floating damage text. Best FPS for weaker devices.</string>
+    <string name="quality_medium_detail">Anti-aliasing, shadows, decals, tracers, damage numbers, and balanced particles/track marks.</string>
+    <string name="quality_high_detail">Full visual quality: maximum particles &amp; tracks, richer shadows, stealth canopies, extended tracers, and vignette.</string>
     <string name="settings_controls_section">CONTROLS</string>
     <string name="settings_sensitivity">Control Sensitivity</string>
     <string name="settings_sensitivity_desc">Adjust steering turn rate and joystick response</string>

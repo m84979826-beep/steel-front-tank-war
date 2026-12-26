@@ -10,20 +10,28 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
+enum class RewardPurpose {
+    RESPAWN,
+    EXPLOSIVE_AMMO
+}
+
 sealed class RewardedAdUiState {
     data object Idle : RewardedAdUiState()
-    data object Loading : RewardedAdUiState()
-    data object Showing : RewardedAdUiState()
-    data class Error(val message: String) : RewardedAdUiState()
+    data class Loading(val purpose: RewardPurpose) : RewardedAdUiState()
+    data class Showing(val purpose: RewardPurpose) : RewardedAdUiState()
+    data class Error(val purpose: RewardPurpose, val message: String) : RewardedAdUiState()
 }
 
 /**
- * Manages Adivery full-screen rewarded advertisements for player respawn.
- * Uses only official Adivery SDK callbacks; never grants free rewards or timer-based rewards.
+ * Manages Adivery full-screen rewarded advertisements for both respawn and
+ * player-exclusive explosive ammo refills.
+ *
+ * Uses only official Adivery SDK callbacks; never grants free, partial, or timer-based
+ * rewards. Never launches external intents or blocks legitimate user ad clicks.
  */
 class RewardedAdManager(
     context: Context,
-    private val onRewardConfirmed: () -> Unit,
+    private val onRewardConfirmed: (RewardPurpose) -> Unit,
     private val onAdShowingChanged: (Boolean) -> Unit
 ) {
     private val appContext = context.applicationContext
@@ -37,12 +45,17 @@ class RewardedAdManager(
     @Volatile private var activeAdShown = false
     @Volatile private var rewardDeliveredForCurrentSession = false
     @Volatile private var sessionToken = 0L
+    @Volatile private var activePurpose: RewardPurpose? = null
+    @Volatile private var showAttemptToken = -1L
 
     private val loadTimeoutRunnable = Runnable {
         if (awaitingAdToShow && !activeAdShown) {
+            val purpose = activePurpose ?: RewardPurpose.RESPAWN
             awaitingAdToShow = false
+            activePurpose = null
             _uiState.value = RewardedAdUiState.Error(
-                "Ad is currently unavailable. Please check your connection and try again."
+                purpose = purpose,
+                message = "Ad is currently unavailable. Please check your connection and try again."
             )
         }
     }
@@ -50,45 +63,69 @@ class RewardedAdManager(
     private val adListener = object : AdiveryListener() {
         override fun onRewardedAdLoaded(placementId: String) {
             if (placementId != REWARDED_PLACEMENT_ID) return
+            val capturedToken = sessionToken
             mainHandler.post {
-                if (awaitingAdToShow && !activeAdShown) {
+                // Only display when the user explicitly tapped to watch an ad in this active session.
+                // Never auto-show on stale/background load events.
+                if (sessionToken == capturedToken && awaitingAdToShow && !activeAdShown && showAttemptToken != capturedToken) {
                     mainHandler.removeCallbacks(loadTimeoutRunnable)
-                    showPreparedAd()
+                    showPreparedAd(capturedToken)
                 }
             }
         }
 
         override fun onRewardedAdShown(placementId: String) {
             if (placementId != REWARDED_PLACEMENT_ID) return
+            val capturedToken = sessionToken
             mainHandler.post {
+                if (sessionToken != capturedToken) return@post
                 mainHandler.removeCallbacks(loadTimeoutRunnable)
                 awaitingAdToShow = false
                 activeAdShown = true
-                _uiState.value = RewardedAdUiState.Showing
+                val purpose = activePurpose ?: RewardPurpose.RESPAWN
+                _uiState.value = RewardedAdUiState.Showing(purpose)
                 onAdShowingChanged(true)
             }
         }
 
+        override fun onRewardedAdClicked(placementId: String) {
+            // Do not block or intercept legitimate user ad call-to-action clicks.
+        }
+
         override fun onRewardedAdClosed(placementId: String, isRewarded: Boolean) {
             if (placementId != REWARDED_PLACEMENT_ID) return
+            val capturedToken = sessionToken
             mainHandler.post {
                 mainHandler.removeCallbacks(loadTimeoutRunnable)
+                if (sessionToken != capturedToken && !activeAdShown) return@post
+
                 awaitingAdToShow = false
                 val wasShowing = activeAdShown
                 activeAdShown = false
+                val purpose = activePurpose
+                activePurpose = null
                 onAdShowingChanged(false)
+
+                if (purpose == null) {
+                    _uiState.value = RewardedAdUiState.Idle
+                    return@post
+                }
 
                 if (isRewarded && !rewardDeliveredForCurrentSession) {
                     rewardDeliveredForCurrentSession = true
                     _uiState.value = RewardedAdUiState.Idle
-                    onRewardConfirmed()
+                    onRewardConfirmed(purpose)
                 } else if (!rewardDeliveredForCurrentSession) {
                     val message = if (wasShowing) {
-                        "Ad was closed before completion. Watch the full ad to respawn."
+                        if (purpose == RewardPurpose.RESPAWN) {
+                            "Ad was closed before completion. Watch the full ad to count toward respawn."
+                        } else {
+                            "Ad was closed before completion. Watch the full ad to receive +1 explosive shot."
+                        }
                     } else {
                         "Unable to display the ad right now. Please try again."
                     }
-                    _uiState.value = RewardedAdUiState.Error(message)
+                    _uiState.value = RewardedAdUiState.Error(purpose, message)
                 }
             }
         }
@@ -103,12 +140,16 @@ class RewardedAdManager(
                 lower.contains("timeout") ||
                 lower.contains("network")
             if (isFailure) {
+                val capturedToken = sessionToken
                 mainHandler.post {
-                    if (awaitingAdToShow && !activeAdShown) {
+                    if (sessionToken == capturedToken && awaitingAdToShow && !activeAdShown) {
                         mainHandler.removeCallbacks(loadTimeoutRunnable)
+                        val purpose = activePurpose ?: RewardPurpose.RESPAWN
                         awaitingAdToShow = false
+                        activePurpose = null
                         _uiState.value = RewardedAdUiState.Error(
-                            "Ad failed to load. Please check your connection and retry."
+                            purpose = purpose,
+                            message = "Ad failed to load. Please check your connection and retry."
                         )
                     }
                 }
@@ -128,8 +169,11 @@ class RewardedAdManager(
 
     fun unregisterListener() {
         mainHandler.removeCallbacks(loadTimeoutRunnable)
+        sessionToken++
         awaitingAdToShow = false
         activeAdShown = false
+        activePurpose = null
+        showAttemptToken = -1L
         if (!listenerRegistered) return
         try {
             Adivery.removePlacementListener(REWARDED_PLACEMENT_ID)
@@ -139,33 +183,37 @@ class RewardedAdManager(
     }
 
     /**
-     * Resets per-death ad state so the player can watch a brand-new rewarded ad
-     * on every respawn without duplicate callbacks carrying over.
+     * Resets transient ad UI state so the next user tap starts cleanly without
+     * wiping completed multi-ad respawn counts (which are owned by GameEngine).
      */
-    fun resetForRespawnPrompt() {
+    fun resetAdUiState() {
         mainHandler.removeCallbacks(loadTimeoutRunnable)
         sessionToken++
         awaitingAdToShow = false
         activeAdShown = false
+        activePurpose = null
+        showAttemptToken = -1L
         rewardDeliveredForCurrentSession = false
         _uiState.value = RewardedAdUiState.Idle
     }
 
     /**
-     * Called strictly when the player taps "Watch Ad & Respawn" or "Retry".
+     * Requests and displays one rewarded advertisement strictly in response to a user tap.
      */
-    fun requestRewardedRespawnAd() {
+    fun requestRewardedAd(purpose: RewardPurpose) {
         if (activeAdShown || awaitingAdToShow) return
         registerListener()
         sessionToken++
         val currentSession = sessionToken
+        showAttemptToken = -1L
         rewardDeliveredForCurrentSession = false
+        activePurpose = purpose
         awaitingAdToShow = true
-        _uiState.value = RewardedAdUiState.Loading
+        _uiState.value = RewardedAdUiState.Loading(purpose)
 
         try {
             if (Adivery.isLoaded(REWARDED_PLACEMENT_ID)) {
-                showPreparedAd()
+                showPreparedAd(currentSession)
             } else {
                 Adivery.prepareRewardedAd(appContext, REWARDED_PLACEMENT_ID)
                 mainHandler.removeCallbacks(loadTimeoutRunnable)
@@ -175,23 +223,29 @@ class RewardedAdManager(
             if (sessionToken == currentSession) {
                 mainHandler.removeCallbacks(loadTimeoutRunnable)
                 awaitingAdToShow = false
+                activePurpose = null
                 _uiState.value = RewardedAdUiState.Error(
-                    "Unable to request an ad right now. Please try again."
+                    purpose = purpose,
+                    message = "Unable to request an ad right now. Please try again."
                 )
             }
         }
     }
 
-    private fun showPreparedAd() {
+    private fun showPreparedAd(currentSession: Long) {
+        if (sessionToken != currentSession || !awaitingAdToShow || activeAdShown) return
+        val purpose = activePurpose ?: RewardPurpose.RESPAWN
         try {
             if (Adivery.isLoaded(REWARDED_PLACEMENT_ID)) {
+                showAttemptToken = currentSession
                 Adivery.showAd(REWARDED_PLACEMENT_ID)
-                // If showAd doesn't transition to onRewardedAdShown promptly, fail gracefully
                 mainHandler.postDelayed({
-                    if (awaitingAdToShow && !activeAdShown) {
+                    if (sessionToken == currentSession && awaitingAdToShow && !activeAdShown) {
                         awaitingAdToShow = false
+                        activePurpose = null
                         _uiState.value = RewardedAdUiState.Error(
-                            "Ad could not be displayed. Please retry."
+                            purpose = purpose,
+                            message = "Ad could not be displayed. Please retry."
                         )
                     }
                 }, 4_000L)
@@ -200,10 +254,14 @@ class RewardedAdManager(
                 mainHandler.postDelayed(loadTimeoutRunnable, LOAD_TIMEOUT_MS)
             }
         } catch (_: Throwable) {
-            awaitingAdToShow = false
-            _uiState.value = RewardedAdUiState.Error(
-                "Ad could not be displayed. Please retry."
-            )
+            if (sessionToken == currentSession) {
+                awaitingAdToShow = false
+                activePurpose = null
+                _uiState.value = RewardedAdUiState.Error(
+                    purpose = purpose,
+                    message = "Ad could not be displayed. Please retry."
+                )
+            }
         }
     }
 

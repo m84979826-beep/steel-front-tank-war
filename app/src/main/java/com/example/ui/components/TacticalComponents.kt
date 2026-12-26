@@ -272,6 +272,82 @@ fun MultiTouchFireButton(
 }
 
 /**
+ * Multi-touch edge-triggered button for the player-exclusive special explosive weapon.
+ * Fires exactly once per tap (never continuously drains ammo when held).
+ */
+@Composable
+fun MultiTouchExplosiveButton(
+    ammo: Int,
+    maxAmmo: Int,
+    ready: Boolean,
+    label: String,
+    contentDesc: String,
+    onTap: () -> Unit,
+    modifier: Modifier = Modifier,
+    size: Dp = 64.dp,
+    testTag: String = "btn_fire_explosive"
+) {
+    var pressed by remember { mutableStateOf(false) }
+    val currentCallback by rememberUpdatedState(onTap)
+    val hasAmmo = ammo > 0
+    val fillAlpha = when {
+        pressed && hasAmmo -> 0.92f
+        hasAmmo && ready -> 0.72f
+        hasAmmo -> 0.48f
+        else -> 0.42f
+    }
+    val borderColor = when {
+        pressed && hasAmmo -> Color.White
+        hasAmmo -> TacticalBrass
+        else -> SteelPanelBorder
+    }
+
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = modifier
+            .size(size)
+            .testTag(testTag)
+            .semantics { contentDescription = contentDesc }
+            .clip(CircleShape)
+            .background(
+                if (hasAmmo) Color(0xFFD84315).copy(alpha = fillAlpha)
+                else SteelVoid.copy(alpha = 0.72f)
+            )
+            .border(BorderStroke(if (pressed) 2.5.dp else 2.dp, borderColor), CircleShape)
+            .pointerInput(Unit) {
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    pressed = true
+                    currentCallback()
+                    try {
+                        do {
+                            val event = awaitPointerEvent()
+                            val tracked = event.changes.firstOrNull { it.id == down.id }
+                            if (tracked == null || !tracked.pressed) break
+                            tracked.consume()
+                        } while (true)
+                    } finally {
+                        pressed = false
+                    }
+                }
+            }
+    ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall,
+                color = if (hasAmmo) Color.White else SteelText.copy(alpha = 0.55f)
+            )
+            Text(
+                text = "$ammo/$maxAmmo",
+                style = MaterialTheme.typography.labelLarge,
+                color = if (hasAmmo) Color(0xFFFFE082) else RedTeam
+            )
+        }
+    }
+}
+
+/**
  * Circular vertical movement joystick for the right thumb:
  * - Drag up: move forward (+1f)
  * - Drag down: reverse (-1f)

@@ -47,7 +47,7 @@ class WaveManager {
             else -> 1f
         }
 
-    fun buildInitialWaveEnemies(): List<Tank> {
+    fun buildInitialWaveEnemies(enemyHp: Float): List<Tank> {
         val list = mutableListOf<Tank>()
         val spawnPoints = listOf(
             Pair(GameConfig.RED_BASE_X - 230f, GameConfig.RED_BASE_Y - 290f),
@@ -65,7 +65,7 @@ class WaveManager {
         )
         for (i in 0 until GameConfig.INITIAL_ENEMY_WAVE_COUNT) {
             val (sx, sy) = spawnPoints[i]
-            list += createEnemyTank(roles[i], sx, sy, wave = 1)
+            list += createEnemyTank(roles[i], sx, sy, wave = 1, enemyHp = enemyHp)
         }
         return list
     }
@@ -90,12 +90,12 @@ class WaveManager {
             .coerceAtMost(GameConfig.MAX_ACTIVE_ENEMIES)
     }
 
-    fun spawnReinforcement(slotIndex: Int): Tank {
+    fun spawnReinforcement(slotIndex: Int, enemyHp: Float): Tank {
         val yOffset = ((slotIndex % 5) - 2) * 140f
         val sx = GameConfig.RED_BASE_X - 230f - (slotIndex % 2) * 45f
         val sy = (GameConfig.RED_BASE_Y + yOffset).coerceIn(180f, GameConfig.WORLD_HEIGHT - 180f)
         val role = pickRoleForWave(currentWave, slotIndex)
-        return createEnemyTank(role, sx, sy, currentWave)
+        return createEnemyTank(role, sx, sy, currentWave, enemyHp)
     }
 
     private fun pickRoleForWave(wave: Int, slot: Int): TankRole {
@@ -121,11 +121,11 @@ class WaveManager {
         }
     }
 
-    private fun createEnemyTank(role: TankRole, x: Float, y: Float, wave: Int): Tank {
+    private fun createEnemyTank(role: TankRole, x: Float, y: Float, wave: Int, enemyHp: Float): Tank {
         val dmgScale = 1f + (wave - 1) * 0.05f
         val angle = PI.toFloat() // Facing west toward Blue territory
 
-        val maxHp: Float
+        val maxHp: Float = enemyHp
         val speed: Float
         val turnRate: Float
         val fireCooldown: Float
@@ -137,22 +137,22 @@ class WaveManager {
 
         when (role) {
             TankRole.ENEMY_SCOUT -> {
-                maxHp = 100f; speed = 152f; turnRate = 3.1f
+                speed = 152f; turnRate = 3.1f
                 fireCooldown = 1.05f; projSpeed = 480f; damage = 14f * dmgScale
                 detect = 520f; attack = 360f; radius = 21f
             }
             TankRole.ENEMY_HEAVY -> {
-                maxHp = 100f; speed = 96f; turnRate = 1.9f
+                speed = 96f; turnRate = 1.9f
                 fireCooldown = 1.75f; projSpeed = 430f; damage = 28f * dmgScale
                 detect = 560f; attack = 430f; radius = 28f
             }
             TankRole.ENEMY_HUNTER -> {
-                maxHp = 100f; speed = 136f; turnRate = 2.7f
+                speed = 136f; turnRate = 2.7f
                 fireCooldown = 1.15f; projSpeed = 510f; damage = 20f * dmgScale
                 detect = 780f; attack = 420f; radius = 24f
             }
             else -> {
-                maxHp = 100f; speed = 120f; turnRate = 2.3f
+                speed = 120f; turnRate = 2.3f
                 fireCooldown = 1.35f; projSpeed = 460f; damage = 18f * dmgScale
                 detect = 560f; attack = 390f; radius = 24f
             }

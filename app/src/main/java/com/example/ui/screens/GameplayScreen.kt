@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CutCornerShape
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.RotateLeft
@@ -52,11 +53,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
+import com.example.ads.RewardPurpose
 import com.example.ads.RewardedAdUiState
 import com.example.game.GameEngine
 import com.example.game.GameSurfaceView
 import com.example.game.HudSnapshot
 import com.example.game.MatchPhase
+import com.example.ui.components.MultiTouchExplosiveButton
 import com.example.ui.components.MultiTouchFireButton
 import com.example.ui.components.MultiTouchHoldButton
 import com.example.ui.components.TacticalButton
@@ -75,7 +78,11 @@ import com.example.ui.theme.TacticalBrass
 fun GameplayScreen(
     engine: GameEngine,
     adUiState: RewardedAdUiState,
+    showAmmoRefillDialog: Boolean,
     onWatchAdRespawn: () -> Unit,
+    onOpenAmmoRefill: () -> Unit,
+    onWatchAdAmmo: () -> Unit,
+    onDismissAmmoRefill: () -> Unit,
     onResetAdState: () -> Unit,
     onPause: () -> Unit,
     onResume: () -> Unit,
@@ -93,7 +100,8 @@ fun GameplayScreen(
     // Independent multi-touch input state forwarded directly to the simulation engine
     var rotateLeft by remember { mutableStateOf(false) }
     var rotateRight by remember { mutableStateOf(false) }
-    var firing by remember { mutableStateOf(false) }
+    var leftFiring by remember { mutableStateOf(false) }
+    var rightFiring by remember { mutableStateOf(false) }
     var moveAxis by remember { mutableStateOf(0f) }
 
     fun pushInput() {
@@ -101,29 +109,44 @@ fun GameplayScreen(
             moveAxis = moveAxis,
             rotateLeft = rotateLeft,
             rotateRight = rotateRight,
-            firing = firing
+            firing = leftFiring || rightFiring
         )
     }
 
-    // Hardware back button opens Pause menu or returns to Menu when paused/ended
+    fun clearTouchInputs() {
+        rotateLeft = false
+        rotateRight = false
+        leftFiring = false
+        rightFiring = false
+        moveAxis = 0f
+        pushInput()
+    }
+
+    // Hardware back button closes ammo refill dialog, pauses, or returns to menu
     BackHandler {
-        when (hud.phase) {
-            MatchPhase.PLAYING -> onPause()
-            MatchPhase.PAUSED -> onResume()
-            MatchPhase.PLAYER_DESTROYED -> onMainMenu()
+        when {
+            showAmmoRefillDialog -> {
+                val isAmmoAdActive = (adUiState is RewardedAdUiState.Loading && adUiState.purpose == RewardPurpose.EXPLOSIVE_AMMO) ||
+                    (adUiState is RewardedAdUiState.Showing && adUiState.purpose == RewardPurpose.EXPLOSIVE_AMMO)
+                if (!isAmmoAdActive) onDismissAmmoRefill()
+            }
+            hud.phase == MatchPhase.PLAYING -> onPause()
+            hud.phase == MatchPhase.PAUSED -> onResume()
+            hud.phase == MatchPhase.PLAYER_DESTROYED -> onMainMenu()
             else -> onMainMenu()
+        }
+    }
+
+    LaunchedEffect(showAmmoRefillDialog) {
+        if (showAmmoRefillDialog) {
+            clearTouchInputs()
         }
     }
 
     // Keep references tidy when leaving gameplay
     DisposableEffect(Unit) {
         onDispose {
-            engine.playerInput = engine.playerInput.copy(
-                moveAxis = 0f,
-                rotateLeft = false,
-                rotateRight = false,
-                firing = false
-            )
+            clearTouchInputs()
         }
     }
 
@@ -174,74 +197,148 @@ fun GameplayScreen(
             }
 
             // Gameplay Controls (only interactive while actively playing)
-            if (hud.phase == MatchPhase.PLAYING) {
-                // LEFT SIDE CONTROLS: Rotate Left, Rotate Right, and separate FIRE button
+            if (hud.phase == MatchPhase.PLAYING && !showAmmoRefillDialog) {
+                // LEFT SIDE CONTROLS: Normal FIRE button directly above existing Rotate Left/Right controls
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .padding(start = 16.dp, bottom = 14.dp)
+                ) {
+                    MultiTouchFireButton(
+                        reloadProgress = hud.reloadProgress,
+                        label = stringResource(R.string.hud_fire),
+                        contentDesc = stringResource(R.string.cd_fire_left),
+                        onFiringChanged = {
+                            leftFiring = it
+                            pushInput()
+                        },
+                        size = 68.dp,
+                        testTag = "btn_fire_left"
+                    )
+                    Row(
+                        verticalAlignment = Alignment.Bottom,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        MultiTouchHoldButton(
+                            icon = Icons.AutoMirrored.Filled.RotateLeft,
+                            label = stringResource(R.string.hud_left),
+                            contentDesc = stringResource(R.string.cd_rotate_left),
+                            onPressedChanged = {
+                                rotateLeft = it
+                                pushInput()
+                            },
+                            size = 64.dp,
+                            accentColor = BlueTeam,
+                            testTag = "btn_rotate_left"
+                        )
+                        MultiTouchHoldButton(
+                            icon = Icons.AutoMirrored.Filled.RotateRight,
+                            label = stringResource(R.string.hud_right),
+                            contentDesc = stringResource(R.string.cd_rotate_right),
+                            onPressedChanged = {
+                                rotateRight = it
+                                pushInput()
+                            },
+                            size = 64.dp,
+                            accentColor = BlueTeam,
+                            testTag = "btn_rotate_right"
+                        )
+                    }
+                }
+
+                // RIGHT SIDE CONTROLS: Special explosive weapon + Right normal FIRE + existing movement joystick
                 Row(
                     verticalAlignment = Alignment.Bottom,
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                     modifier = Modifier
-                        .align(Alignment.BottomStart)
-                        .padding(start = 18.dp, bottom = 18.dp)
+                        .align(Alignment.BottomEnd)
+                        .padding(end = 16.dp, bottom = 14.dp)
                 ) {
-                    MultiTouchHoldButton(
-                        icon = Icons.AutoMirrored.Filled.RotateLeft,
-                        label = stringResource(R.string.hud_left),
-                        contentDesc = stringResource(R.string.cd_rotate_left),
-                        onPressedChanged = {
-                            rotateLeft = it
+                    Column(
+                        horizontalAlignment = Alignment.End,
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            if (hud.explosiveAmmo < hud.explosiveMaxAmmo) {
+                                Surface(
+                                    shape = CutCornerShape(8.dp),
+                                    color = SteelVoid.copy(alpha = 0.85f),
+                                    border = BorderStroke(1.5.dp, TacticalBrass),
+                                    modifier = Modifier
+                                        .height(48.dp)
+                                        .testTag("btn_refill_explosive")
+                                        .clickable {
+                                            clearTouchInputs()
+                                            onOpenAmmoRefill()
+                                        }
+                                ) {
+                                    Box(
+                                        contentAlignment = Alignment.Center,
+                                        modifier = Modifier.padding(horizontal = 10.dp)
+                                    ) {
+                                        Text(
+                                            text = stringResource(R.string.ammo_refill_short),
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = TacticalBrass
+                                        )
+                                    }
+                                }
+                            }
+                            MultiTouchExplosiveButton(
+                                ammo = hud.explosiveAmmo,
+                                maxAmmo = hud.explosiveMaxAmmo,
+                                ready = hud.explosiveReady,
+                                label = stringResource(R.string.hud_blast),
+                                contentDesc = stringResource(R.string.cd_fire_explosive),
+                                onTap = {
+                                    if (hud.explosiveAmmo > 0) {
+                                        engine.fireExplosiveShot()
+                                    } else {
+                                        clearTouchInputs()
+                                        onOpenAmmoRefill()
+                                    }
+                                },
+                                size = 62.dp,
+                                testTag = "btn_fire_explosive"
+                            )
+                        }
+                        MultiTouchFireButton(
+                            reloadProgress = hud.reloadProgress,
+                            label = stringResource(R.string.hud_fire),
+                            contentDesc = stringResource(R.string.cd_fire_right),
+                            onFiringChanged = {
+                                rightFiring = it
+                                pushInput()
+                            },
+                            size = 76.dp,
+                            testTag = "btn_fire_right"
+                        )
+                    }
+
+                    // Existing vertical movement joystick preserved untouched
+                    VerticalJoystick(
+                        contentDesc = stringResource(R.string.cd_joystick),
+                        onAxisChanged = {
+                            moveAxis = it
                             pushInput()
                         },
-                        size = 68.dp,
-                        accentColor = BlueTeam,
-                        testTag = "btn_rotate_left"
-                    )
-                    MultiTouchHoldButton(
-                        icon = Icons.AutoMirrored.Filled.RotateRight,
-                        label = stringResource(R.string.hud_right),
-                        contentDesc = stringResource(R.string.cd_rotate_right),
-                        onPressedChanged = {
-                            rotateRight = it
-                            pushInput()
-                        },
-                        size = 68.dp,
-                        accentColor = BlueTeam,
-                        testTag = "btn_rotate_right"
-                    )
-                    Spacer(Modifier.width(4.dp))
-                    MultiTouchFireButton(
-                        reloadProgress = hud.reloadProgress,
-                        label = stringResource(R.string.hud_fire),
-                        contentDesc = stringResource(R.string.cd_fire),
-                        onFiringChanged = {
-                            firing = it
-                            pushInput()
-                        },
-                        size = 86.dp,
-                        testTag = "btn_fire"
+                        outerSize = 132.dp,
+                        testTag = "movement_joystick"
                     )
                 }
-
-                // RIGHT SIDE CONTROL: Circular vertical movement joystick
-                VerticalJoystick(
-                    contentDesc = stringResource(R.string.cd_joystick),
-                    onAxisChanged = {
-                        moveAxis = it
-                        pushInput()
-                    },
-                    outerSize = 138.dp,
-                    testTag = "movement_joystick",
-                    modifier = Modifier
-                        .align(Alignment.BottomEnd)
-                        .padding(end = 22.dp, bottom = 14.dp)
-                )
             }
         }
 
-        // Pause Overlay
-        if (hud.phase == MatchPhase.PAUSED) {
+        // Pause Overlay (hidden while Ammo Refill Dialog owns the foreground)
+        if (hud.phase == MatchPhase.PAUSED && !showAmmoRefillDialog) {
             MatchOverlayDialog(
                 title = stringResource(R.string.pause_title),
-                subtitle = "${stringResource(R.string.hud_wave)} ${hud.wave}  •  ${stringResource(R.string.hud_score)} ${hud.score}",
+                subtitle = "${hud.difficulty.displayName}  •  ${stringResource(R.string.hud_wave)} ${hud.wave}  •  ${stringResource(R.string.hud_score)} ${hud.score}",
                 accentColor = TacticalBrass
             ) {
                 TacticalButton(
@@ -271,15 +368,166 @@ fun GameplayScreen(
             }
         }
 
+        // Special Explosive Ammo Refill Dialog (1 completed rewarded ad = +1 shot, max 3)
+        if (showAmmoRefillDialog) {
+            val isFull = hud.explosiveAmmo >= hud.explosiveMaxAmmo
+            val ammoAdState = when {
+                adUiState is RewardedAdUiState.Loading && adUiState.purpose == RewardPurpose.EXPLOSIVE_AMMO -> adUiState
+                adUiState is RewardedAdUiState.Showing && adUiState.purpose == RewardPurpose.EXPLOSIVE_AMMO -> adUiState
+                adUiState is RewardedAdUiState.Error && adUiState.purpose == RewardPurpose.EXPLOSIVE_AMMO -> adUiState
+                else -> RewardedAdUiState.Idle
+            }
+
+            MatchOverlayDialog(
+                title = stringResource(R.string.ammo_dialog_title),
+                subtitle = stringResource(R.string.ammo_dialog_subtitle),
+                accentColor = TacticalBrass
+            ) {
+                Text(
+                    text = stringResource(R.string.ammo_dialog_status, hud.explosiveAmmo, hud.explosiveMaxAmmo),
+                    style = MaterialTheme.typography.headlineMedium,
+                    color = if (isFull) OliveSuccess else Color(0xFFFFB74D),
+                    modifier = Modifier.testTag("ammo_dialog_status_text")
+                )
+                Spacer(Modifier.height(6.dp))
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.padding(vertical = 4.dp)
+                ) {
+                    for (slot in 0 until hud.explosiveMaxAmmo) {
+                        Box(
+                            modifier = Modifier
+                                .size(width = 48.dp, height = 10.dp)
+                                .clip(RoundedCornerShape(5.dp))
+                                .background(
+                                    if (slot < hud.explosiveAmmo) Color(0xFFFF9800)
+                                    else Color.White.copy(alpha = 0.16f)
+                                )
+                        )
+                    }
+                }
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text = if (isFull) stringResource(R.string.ammo_full_msg)
+                    else stringResource(R.string.ammo_dialog_hint),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = SteelMuted
+                )
+                Spacer(Modifier.height(14.dp))
+
+                if (!isFull) {
+                    when (ammoAdState) {
+                        is RewardedAdUiState.Loading, is RewardedAdUiState.Showing -> {
+                            CircularProgressIndicator(
+                                color = TacticalBrass,
+                                strokeWidth = 3.dp,
+                                modifier = Modifier
+                                    .size(38.dp)
+                                    .testTag("ammo_ad_loading")
+                            )
+                            Spacer(Modifier.height(8.dp))
+                            Text(
+                                text = stringResource(R.string.ad_loading_message),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = SteelMuted
+                            )
+                            Spacer(Modifier.height(12.dp))
+                        }
+
+                        is RewardedAdUiState.Error -> {
+                            Text(
+                                text = ammoAdState.message,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = RedTeam,
+                                modifier = Modifier.padding(bottom = 10.dp)
+                            )
+                            TacticalButton(
+                                text = stringResource(R.string.btn_retry_ad),
+                                icon = Icons.Filled.PlayArrow,
+                                onClick = onWatchAdAmmo,
+                                accentColor = TacticalBrass,
+                                isPrimary = true,
+                                tag = "ammo_retry_ad_button"
+                            )
+                            Spacer(Modifier.height(10.dp))
+                        }
+
+                        RewardedAdUiState.Idle -> {
+                            TacticalButton(
+                                text = stringResource(R.string.btn_watch_ad_ammo),
+                                icon = Icons.Filled.PlayArrow,
+                                onClick = onWatchAdAmmo,
+                                accentColor = TacticalBrass,
+                                isPrimary = true,
+                                tag = "ammo_watch_ad_button"
+                            )
+                            Spacer(Modifier.height(10.dp))
+                        }
+                    }
+                }
+
+                TacticalButton(
+                    text = stringResource(R.string.btn_resume),
+                    icon = Icons.Filled.PlayArrow,
+                    onClick = onDismissAmmoRefill,
+                    accentColor = BlueTeam,
+                    tag = "ammo_resume_button"
+                )
+            }
+        }
+
         // Rewarded Respawn Overlay when player tank is destroyed
         if (hud.phase == MatchPhase.PLAYER_DESTROYED) {
+            val respawnAdState = when {
+                adUiState is RewardedAdUiState.Loading && adUiState.purpose == RewardPurpose.RESPAWN -> adUiState
+                adUiState is RewardedAdUiState.Showing && adUiState.purpose == RewardPurpose.RESPAWN -> adUiState
+                adUiState is RewardedAdUiState.Error && adUiState.purpose == RewardPurpose.RESPAWN -> adUiState
+                else -> RewardedAdUiState.Idle
+            }
+            val nextAdNumber = (hud.respawnAdsCompleted + 1).coerceAtMost(hud.respawnAdsRequired)
+            val watchButtonLabel = if (hud.respawnAdsRequired <= 1 || nextAdNumber >= hud.respawnAdsRequired) {
+                stringResource(R.string.btn_watch_ad_respawn)
+            } else {
+                stringResource(R.string.btn_watch_next_ad, nextAdNumber, hud.respawnAdsRequired)
+            }
+
             MatchOverlayDialog(
                 title = stringResource(R.string.respawn_title),
-                subtitle = stringResource(R.string.respawn_subtitle),
+                subtitle = "${hud.difficulty.displayName}  •  ${stringResource(R.string.respawn_subtitle)}",
                 accentColor = RedTeam
             ) {
-                when (adUiState) {
-                    RewardedAdUiState.Loading, RewardedAdUiState.Showing -> {
+                Text(
+                    text = stringResource(
+                        R.string.respawn_ads_progress,
+                        hud.respawnAdsCompleted,
+                        hud.respawnAdsRequired
+                    ),
+                    style = MaterialTheme.typography.titleMedium,
+                    color = TacticalBrass,
+                    modifier = Modifier.testTag("respawn_ads_progress_text")
+                )
+                Spacer(Modifier.height(8.dp))
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    for (slot in 0 until hud.respawnAdsRequired) {
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(8.dp)
+                                .clip(RoundedCornerShape(4.dp))
+                                .background(
+                                    if (slot < hud.respawnAdsCompleted) OliveSuccess
+                                    else Color.White.copy(alpha = 0.16f)
+                                )
+                        )
+                    }
+                }
+                Spacer(Modifier.height(14.dp))
+
+                when (respawnAdState) {
+                    is RewardedAdUiState.Loading, is RewardedAdUiState.Showing -> {
                         CircularProgressIndicator(
                             color = TacticalBrass,
                             strokeWidth = 3.dp,
@@ -298,7 +546,7 @@ fun GameplayScreen(
 
                     is RewardedAdUiState.Error -> {
                         Text(
-                            text = adUiState.message,
+                            text = respawnAdState.message,
                             style = MaterialTheme.typography.bodyMedium,
                             color = RedTeam,
                             modifier = Modifier.padding(bottom = 12.dp)
@@ -316,7 +564,7 @@ fun GameplayScreen(
 
                     RewardedAdUiState.Idle -> {
                         TacticalButton(
-                            text = stringResource(R.string.btn_watch_ad_respawn),
+                            text = watchButtonLabel,
                             icon = Icons.Filled.PlayArrow,
                             onClick = onWatchAdRespawn,
                             accentColor = TacticalBrass,

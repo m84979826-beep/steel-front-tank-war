@@ -33,6 +33,13 @@ object GameConfig {
     const val PLAYER_DAMAGE = 38f
     const val PLAYER_RESPAWN_DELAY = 3.2f
 
+    // Player-exclusive special explosive weapon
+    const val PLAYER_EXPLOSIVE_DAMAGE = 50f
+    const val PLAYER_EXPLOSIVE_MAX_AMMO = 3
+    const val PLAYER_EXPLOSIVE_RADIUS = 8.5f
+    const val PLAYER_EXPLOSIVE_SPEED = 520f
+    const val PLAYER_EXPLOSIVE_COOLDOWN = 0.55f
+
     // Squad counts (strictly enforced at match start)
     const val INITIAL_FRIENDLY_AI_COUNT = 3
     const val INITIAL_ENEMY_WAVE_COUNT = 5
@@ -61,4 +68,19 @@ object GameConfig {
     const val SCORE_BASE_HIT_BONUS = 10
     const val SCORE_WAVE_CLEAR_BONUS = 300
     const val SCORE_VICTORY_BONUS = 1000
+}
+
+/**
+ * Difficulty profiles controlling enemy tank HP and required rewarded ads to respawn.
+ * Player tank HP is always strictly 300 HP regardless of difficulty.
+ */
+enum class GameDifficulty(
+    val displayName: String,
+    val enemyHp: Float,
+    val respawnAdsRequired: Int
+) {
+    EASY(displayName = "Easy", enemyHp = 75f, respawnAdsRequired = 4),
+    MEDIUM(displayName = "Medium", enemyHp = 100f, respawnAdsRequired = 3),
+    HARD(displayName = "Hard", enemyHp = 150f, respawnAdsRequired = 2),
+    VERY_HARD(displayName = "Very Hard", enemyHp = 200f, respawnAdsRequired = 1)
 }

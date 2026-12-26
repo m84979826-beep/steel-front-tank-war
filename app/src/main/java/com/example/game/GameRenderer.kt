@@ -4,8 +4,11 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.DashPathEffect
 import android.graphics.Paint
+import android.graphics.RadialGradient
 import android.graphics.RectF
+import android.graphics.Shader
 import android.graphics.Typeface
+import com.example.data.GraphicsQuality
 import kotlin.math.cos
 import kotlin.math.sin
 
@@ -73,6 +76,10 @@ class GameRenderer {
 
     private val rect = RectF()
     private val minimapRect = RectF()
+    private val vignettePaint = Paint().apply { style = Paint.Style.FILL }
+    private var lastQualityLevel = -1
+    private var lastVignetteW = -1
+    private var lastVignetteH = -1
 
     // Cached team palettes
     private val blueHull = Color.rgb(42, 114, 210)
@@ -83,10 +90,30 @@ class GameRenderer {
     private val redTurret = Color.rgb(232, 74, 70)
     private val playerAccent = Color.rgb(235, 185, 62)
 
+    private fun applyQuality(quality: GraphicsQuality) {
+        if (quality.level == lastQualityLevel) return
+        lastQualityLevel = quality.level
+        val aa = quality.useAntiAlias
+        roadShoulderPaint.isAntiAlias = aa
+        roadFillPaint.isAntiAlias = aa
+        roadCenterPaint.isAntiAlias = aa
+        fillPaint.isAntiAlias = aa
+        strokePaint.isAntiAlias = aa
+        shadowPaint.isAntiAlias = aa
+        textPaint.isAntiAlias = aa
+        minimapLabelPaint.isAntiAlias = aa
+        shadowPaint.color = if (quality == GraphicsQuality.HIGH) {
+            Color.argb(102, 8, 10, 8)
+        } else {
+            Color.argb(72, 10, 12, 10)
+        }
+    }
+
     fun render(canvas: Canvas, engine: GameEngine, viewW: Int, viewH: Int) {
         if (viewW <= 0 || viewH <= 0) return
 
         val quality = engine.quality
+        applyQuality(quality)
         val cam = engine.camera
         cam.setViewport(viewW.toFloat(), viewH.toFloat())
 
@@ -105,9 +132,11 @@ class GameRenderer {
         drawDecals(canvas, engine.battlefield, camLeft, camTop, camRight, camBottom, quality.drawDecorDetails)
 
         synchronized(engine.stateLock) {
-            drawTrackMarks(canvas, engine.trackMarks, camLeft, camTop, camRight, camBottom)
-            drawBase(canvas, engine.blueBase, quality.drawShadows)
-            drawBase(canvas, engine.redBase, quality.drawShadows)
+            if (quality.maxTrackMarks > 0) {
+                drawTrackMarks(canvas, engine.trackMarks, camLeft, camTop, camRight, camBottom)
+            }
+            drawBase(canvas, engine.blueBase, quality.drawShadows, quality.drawHazardRings)
+            drawBase(canvas, engine.redBase, quality.drawShadows, quality.drawHazardRings)
             drawObstaclesGround(canvas, engine.battlefield.obstacles, camLeft, camTop, camRight, camBottom, quality.drawShadows)
 
             // Draw tanks
@@ -115,33 +144,66 @@ class GameRenderer {
                 val t = engine.tanks[i]
                 if (!t.alive) continue
                 if (t.x + 60f < camLeft || t.x - 60f > camRight || t.y + 60f < camTop || t.y - 60f > camBottom) continue
-                drawTank(canvas, t, quality.drawShadows)
+                drawTank(canvas, t, quality)
             }
 
             // Draw projectiles & tracer trails
-            drawProjectiles(canvas, engine.projectiles, camLeft, camTop, camRight, camBottom)
+            drawProjectiles(canvas, engine.projectiles, camLeft, camTop, camRight, camBottom, quality)
 
-            // Draw tree canopies above tanks on HIGH quality (gives tactical stealth feel)
-            if (quality.drawCanopyPass) {
-                drawTreeCanopies(canvas, engine.battlefield.obstacles, camLeft, camTop, camRight, camBottom, alpha = 210)
-            } else {
-                drawTreeCanopies(canvas, engine.battlefield.obstacles, camLeft, camTop, camRight, camBottom, alpha = 238)
+            // Draw tree canopies scaled by graphics quality
+            when {
+                quality.drawCanopyPass -> drawTreeCanopies(
+                    canvas, engine.battlefield.obstacles, camLeft, camTop, camRight, camBottom,
+                    alpha = 205, drawShadows = true, layered = true
+                )
+                quality.drawShadows -> drawTreeCanopies(
+                    canvas, engine.battlefield.obstacles, camLeft, camTop, camRight, camBottom,
+                    alpha = 238, drawShadows = true, layered = true
+                )
+                else -> drawTreeCanopies(
+                    canvas, engine.battlefield.obstacles, camLeft, camTop, camRight, camBottom,
+                    alpha = 255, drawShadows = false, layered = false
+                )
             }
 
             // Draw explosions, smoke, sparks
             drawParticles(canvas, engine.particles, camLeft, camTop, camRight, camBottom)
 
             // Floating damage/score numbers
-            drawFloatingTexts(canvas, engine.floatingTexts, camLeft, camTop, camRight, camBottom)
+            if (quality.drawFloatingText) {
+                drawFloatingTexts(canvas, engine.floatingTexts, camLeft, camTop, camRight, camBottom)
+            }
 
             // World perimeter border
             canvas.drawRect(8f, 8f, GameConfig.WORLD_WIDTH - 8f, GameConfig.WORLD_HEIGHT - 8f, worldBorderPaint)
 
             canvas.restore()
 
+            // Subtle battlefield vignette on HIGH quality only
+            if (quality.drawVignette) {
+                drawVignette(canvas, viewW, viewH)
+            }
+
             // Screen-space fixed tactical minimap (top-center-right below compact HUD)
             drawMinimap(canvas, engine, viewW, viewH)
         }
+    }
+
+    private fun drawVignette(canvas: Canvas, viewW: Int, viewH: Int) {
+        if (viewW != lastVignetteW || viewH != lastVignetteH) {
+            lastVignetteW = viewW
+            lastVignetteH = viewH
+            val cx = viewW * 0.5f
+            val cy = viewH * 0.5f
+            val r = maxOf(viewW, viewH) * 0.68f
+            vignettePaint.shader = RadialGradient(
+                cx, cy, r,
+                intArrayOf(Color.TRANSPARENT, Color.TRANSPARENT, Color.argb(105, 8, 12, 16)),
+                floatArrayOf(0f, 0.62f, 1f),
+                Shader.TileMode.CLAMP
+            )
+        }
+        canvas.drawRect(0f, 0f, viewW.toFloat(), viewH.toFloat(), vignettePaint)
     }
 
     private fun drawTerrain(
@@ -272,7 +334,7 @@ class GameRenderer {
         }
     }
 
-    private fun drawBase(canvas: Canvas, base: BaseStructure, shadows: Boolean) {
+    private fun drawBase(canvas: Canvas, base: BaseStructure, shadows: Boolean, hazardRings: Boolean) {
         val bx = base.x
         val by = base.y
         val r = base.radius
@@ -287,10 +349,12 @@ class GameRenderer {
         strokePaint.strokeWidth = 5f
         canvas.drawCircle(bx, by, r + 48f, strokePaint)
 
-        // Hazard perimeter tick ring
-        strokePaint.color = Color.argb(120, 230, 180, 60)
-        strokePaint.strokeWidth = 3f
-        canvas.drawCircle(bx, by, r + 24f, strokePaint)
+        // Hazard perimeter tick ring (skipped on LOW quality)
+        if (hazardRings) {
+            strokePaint.color = Color.argb(120, 230, 180, 60)
+            strokePaint.strokeWidth = 3f
+            canvas.drawCircle(bx, by, r + 24f, strokePaint)
+        }
 
         if (shadows) {
             canvas.drawCircle(bx + 8f, by + 10f, r, shadowPaint)
@@ -443,7 +507,9 @@ class GameRenderer {
         camTop: Float,
         camRight: Float,
         camBottom: Float,
-        alpha: Int
+        alpha: Int,
+        drawShadows: Boolean,
+        layered: Boolean
     ) {
         for (i in obstacles.indices) {
             val obs = obstacles[i]
@@ -452,25 +518,29 @@ class GameRenderer {
                 obs.y + obs.radius + 12f < camTop || obs.y - obs.radius - 12f > camBottom
             ) continue
 
-            // Canopy shadow
-            fillPaint.color = Color.argb(65, 10, 16, 10)
-            canvas.drawCircle(obs.x + 7f, obs.y + 8f, obs.radius * 0.96f, fillPaint)
+            if (drawShadows) {
+                fillPaint.color = Color.argb(65, 10, 16, 10)
+                canvas.drawCircle(obs.x + 7f, obs.y + 8f, obs.radius * 0.96f, fillPaint)
+            }
 
             // Outer foliage
             fillPaint.color = Color.argb(alpha, 38, 66, 36)
             canvas.drawCircle(obs.x, obs.y, obs.radius, fillPaint)
 
-            // Mid sunlit foliage cluster
-            fillPaint.color = Color.argb(alpha, 56, 92, 48)
-            canvas.drawCircle(obs.x - obs.radius * 0.18f, obs.y - obs.radius * 0.18f, obs.radius * 0.7f, fillPaint)
+            if (layered) {
+                // Mid sunlit foliage cluster
+                fillPaint.color = Color.argb(alpha, 56, 92, 48)
+                canvas.drawCircle(obs.x - obs.radius * 0.18f, obs.y - obs.radius * 0.18f, obs.radius * 0.7f, fillPaint)
 
-            // Highlight crown
-            fillPaint.color = Color.argb((alpha * 0.85f).toInt(), 78, 118, 62)
-            canvas.drawCircle(obs.x - obs.radius * 0.25f, obs.y - obs.radius * 0.26f, obs.radius * 0.38f, fillPaint)
+                // Highlight crown
+                fillPaint.color = Color.argb((alpha * 0.85f).toInt(), 78, 118, 62)
+                canvas.drawCircle(obs.x - obs.radius * 0.25f, obs.y - obs.radius * 0.26f, obs.radius * 0.38f, fillPaint)
+            }
         }
     }
 
-    private fun drawTank(canvas: Canvas, t: Tank, shadows: Boolean) {
+    private fun drawTank(canvas: Canvas, t: Tank, quality: GraphicsQuality) {
+        val shadows = quality.drawShadows
         val r = t.radius
         val isBlue = t.team == Team.BLUE
         val isPlayer = t.role == TankRole.PLAYER
@@ -516,14 +586,16 @@ class GameRenderer {
         rect.set(-r * 1.08f, r * 0.56f, r * 1.08f, r * 0.90f)
         canvas.drawRoundRect(rect, 5f, 5f, fillPaint)
 
-        // Animated track cleats
-        fillPaint.color = Color.rgb(66, 72, 78)
-        val phase = ((t.treadOffset % 10f) + 10f) % 10f
-        var tx = -r + phase
-        while (tx < r - 2f) {
-            canvas.drawRect(tx, -r * 0.88f, tx + 3.5f, -r * 0.58f, fillPaint)
-            canvas.drawRect(tx, r * 0.58f, tx + 3.5f, r * 0.88f, fillPaint)
-            tx += 10f
+        // Animated track cleats (simplified on LOW quality)
+        if (quality != GraphicsQuality.LOW) {
+            fillPaint.color = Color.rgb(66, 72, 78)
+            val phase = ((t.treadOffset % 10f) + 10f) % 10f
+            var tx = -r + phase
+            while (tx < r - 2f) {
+                canvas.drawRect(tx, -r * 0.88f, tx + 3.5f, -r * 0.58f, fillPaint)
+                canvas.drawRect(tx, r * 0.58f, tx + 3.5f, r * 0.88f, fillPaint)
+                tx += 10f
+            }
         }
 
         // Armored body
@@ -607,21 +679,45 @@ class GameRenderer {
         camLeft: Float,
         camTop: Float,
         camRight: Float,
-        camBottom: Float
+        camBottom: Float,
+        quality: GraphicsQuality
     ) {
         for (i in projectiles.indices) {
             val p = projectiles[i]
             if (!p.active) continue
-            if (p.x + 30f < camLeft || p.x - 30f > camRight || p.y + 30f < camTop || p.y - 30f > camBottom) continue
+            if (p.x + 36f < camLeft || p.x - 36f > camRight || p.y + 36f < camTop || p.y - 36f > camBottom) continue
 
-            // Tracer trail
-            strokePaint.color = if (p.team == Team.BLUE) Color.argb(200, 110, 200, 255) else Color.argb(200, 255, 130, 80)
-            strokePaint.strokeWidth = p.radius * 1.1f
-            canvas.drawLine(p.x - cos(p.angle) * 18f, p.y - sin(p.angle) * 18f, p.x, p.y, strokePaint)
+            if (p.isExplosive) {
+                // Fiery player-exclusive explosive shell
+                if (quality.drawTracers) {
+                    val trailLen = if (quality == GraphicsQuality.HIGH) 34f else 24f
+                    strokePaint.color = Color.argb(215, 255, 110, 32)
+                    strokePaint.strokeWidth = p.radius * 1.4f
+                    canvas.drawLine(p.x - cos(p.angle) * trailLen, p.y - sin(p.angle) * trailLen, p.x, p.y, strokePaint)
+                }
+                fillPaint.color = Color.argb(120, 255, 87, 34)
+                canvas.drawCircle(p.x, p.y, p.radius * 1.55f, fillPaint)
+                fillPaint.color = Color.rgb(255, 214, 64)
+                canvas.drawCircle(p.x, p.y, p.radius, fillPaint)
+                fillPaint.color = Color.WHITE
+                canvas.drawCircle(p.x, p.y, p.radius * 0.48f, fillPaint)
+            } else {
+                // Normal shell tracer trail (disabled on LOW quality)
+                if (quality.drawTracers) {
+                    val trailLen = if (quality == GraphicsQuality.HIGH) 24f else 17f
+                    strokePaint.color = if (p.team == Team.BLUE) {
+                        Color.argb(200, 110, 200, 255)
+                    } else {
+                        Color.argb(200, 255, 130, 80)
+                    }
+                    strokePaint.strokeWidth = p.radius * 1.1f
+                    canvas.drawLine(p.x - cos(p.angle) * trailLen, p.y - sin(p.angle) * trailLen, p.x, p.y, strokePaint)
+                }
 
-            // Glowing shell core
-            fillPaint.color = Color.rgb(255, 240, 180)
-            canvas.drawCircle(p.x, p.y, p.radius, fillPaint)
+                // Glowing shell core
+                fillPaint.color = Color.rgb(255, 240, 180)
+                canvas.drawCircle(p.x, p.y, p.radius, fillPaint)
+            }
         }
     }
 

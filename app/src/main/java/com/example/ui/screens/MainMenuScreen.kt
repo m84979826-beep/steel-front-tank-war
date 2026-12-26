@@ -3,6 +3,7 @@ package com.example.ui.screens
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -38,6 +39,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalInspectionMode
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
@@ -45,12 +47,14 @@ import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.example.R
 import com.example.data.GameSettings
+import com.example.game.GameDifficulty
 import com.example.ui.components.TacticalButton
 import com.example.ui.theme.BlueTeam
 import com.example.ui.theme.RedTeam
 import com.example.ui.theme.SteelMuted
 import com.example.ui.theme.SteelPanel
 import com.example.ui.theme.SteelPanelBorder
+import com.example.ui.theme.SteelSurface
 import com.example.ui.theme.SteelText
 import com.example.ui.theme.SteelVoid
 import com.example.ui.theme.TacticalBrass
@@ -58,6 +62,8 @@ import com.example.ui.theme.TacticalBrass
 @Composable
 fun MainMenuScreen(
     settings: GameSettings,
+    selectedDifficulty: GameDifficulty,
+    onDifficultySelected: (GameDifficulty) -> Unit,
     onStartGame: () -> Unit,
     onOpenSettings: () -> Unit,
     onOpenAbout: () -> Unit,
@@ -173,8 +179,8 @@ fun MainMenuScreen(
             Spacer(Modifier.weight(1f, fill = true))
             Spacer(Modifier.height(28.dp))
 
-            // Compact command record bar
-            if (settings.bestScore > 0 || settings.bestWave > 1) {
+            // Compact command record bar (restores saved score reliably across relaunches)
+            if (settings.bestScore > 0 || settings.lastScore > 0 || settings.bestWave > 1) {
                 Surface(
                     shape = CutCornerShape(10.dp),
                     color = SteelPanel.copy(alpha = 0.85f),
@@ -184,7 +190,7 @@ fun MainMenuScreen(
                     Row(
                         horizontalArrangement = Arrangement.SpaceEvenly,
                         verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.padding(vertical = 12.dp, horizontal = 16.dp)
+                        modifier = Modifier.padding(vertical = 12.dp, horizontal = 12.dp)
                     ) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
                             Text(
@@ -195,8 +201,30 @@ fun MainMenuScreen(
                             Text(
                                 text = settings.bestScore.toString(),
                                 style = MaterialTheme.typography.headlineMedium,
-                                color = TacticalBrass
+                                color = TacticalBrass,
+                                modifier = Modifier.testTag("menu_best_score_value")
                             )
+                        }
+                        if (settings.lastScore > 0) {
+                            Box(
+                                modifier = Modifier
+                                    .width(1.dp)
+                                    .height(32.dp)
+                                    .background(SteelPanelBorder)
+                            )
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                Text(
+                                    text = stringResource(R.string.menu_last_score),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = SteelMuted
+                                )
+                                Text(
+                                    text = settings.lastScore.toString(),
+                                    style = MaterialTheme.typography.headlineMedium,
+                                    color = SteelText,
+                                    modifier = Modifier.testTag("menu_last_score_value")
+                                )
+                            }
                         }
                         Box(
                             modifier = Modifier
@@ -218,8 +246,89 @@ fun MainMenuScreen(
                         }
                     }
                 }
-                Spacer(Modifier.height(18.dp))
+                Spacer(Modifier.height(14.dp))
             }
+
+            // Difficulty Selector (Easy, Medium, Hard, Very Hard) — mutually exclusive
+            Surface(
+                shape = CutCornerShape(10.dp),
+                color = SteelPanel.copy(alpha = 0.88f),
+                border = BorderStroke(1.dp, SteelPanelBorder),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = stringResource(R.string.difficulty_label),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = TacticalBrass
+                    )
+                    val difficultyRows = listOf(
+                        listOf(
+                            GameDifficulty.EASY to stringResource(R.string.difficulty_easy),
+                            GameDifficulty.MEDIUM to stringResource(R.string.difficulty_medium)
+                        ),
+                        listOf(
+                            GameDifficulty.HARD to stringResource(R.string.difficulty_hard),
+                            GameDifficulty.VERY_HARD to stringResource(R.string.difficulty_very_hard)
+                        )
+                    )
+                    difficultyRows.forEach { rowItems ->
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            rowItems.forEach { (diff, label) ->
+                                val selected = selectedDifficulty == diff
+                                val meta = if (diff.respawnAdsRequired == 1) {
+                                    stringResource(R.string.difficulty_meta_single, diff.enemyHp.toInt())
+                                } else {
+                                    stringResource(
+                                        R.string.difficulty_meta,
+                                        diff.enemyHp.toInt(),
+                                        diff.respawnAdsRequired
+                                    )
+                                }
+                                Surface(
+                                    shape = CutCornerShape(8.dp),
+                                    color = if (selected) BlueTeam else SteelSurface.copy(alpha = 0.92f),
+                                    border = BorderStroke(
+                                        width = if (selected) 2.dp else 1.dp,
+                                        color = if (selected) TacticalBrass else SteelPanelBorder
+                                    ),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(50.dp)
+                                        .testTag("difficulty_${diff.name.lowercase()}")
+                                        .clickable { onDifficultySelected(diff) }
+                                ) {
+                                    Column(
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        verticalArrangement = Arrangement.Center,
+                                        modifier = Modifier.padding(horizontal = 6.dp)
+                                    ) {
+                                        Text(
+                                            text = label,
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = if (selected) Color.White else SteelText,
+                                            maxLines = 1
+                                        )
+                                        Text(
+                                            text = meta,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = if (selected) Color(0xFFFFE082) else SteelMuted,
+                                            maxLines = 1
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            Spacer(Modifier.height(14.dp))
 
             // Primary 4 Menu Buttons
             TacticalButton(

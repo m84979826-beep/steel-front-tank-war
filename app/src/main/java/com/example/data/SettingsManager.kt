@@ -12,31 +12,51 @@ enum class GraphicsQuality(
     val maxTrackMarks: Int,
     val drawShadows: Boolean,
     val drawDecorDetails: Boolean,
-    val drawCanopyPass: Boolean
+    val drawCanopyPass: Boolean,
+    val useAntiAlias: Boolean,
+    val drawTracers: Boolean,
+    val drawFloatingText: Boolean,
+    val drawHazardRings: Boolean,
+    val drawVignette: Boolean
 ) {
     LOW(
         level = 0,
-        maxParticles = 45,
-        maxTrackMarks = 40,
+        maxParticles = 30,
+        maxTrackMarks = 0,
         drawShadows = false,
         drawDecorDetails = false,
-        drawCanopyPass = false
+        drawCanopyPass = false,
+        useAntiAlias = false,
+        drawTracers = false,
+        drawFloatingText = false,
+        drawHazardRings = false,
+        drawVignette = false
     ),
     MEDIUM(
         level = 1,
         maxParticles = 95,
-        maxTrackMarks = 110,
+        maxTrackMarks = 95,
         drawShadows = true,
         drawDecorDetails = true,
-        drawCanopyPass = false
+        drawCanopyPass = false,
+        useAntiAlias = true,
+        drawTracers = true,
+        drawFloatingText = true,
+        drawHazardRings = true,
+        drawVignette = false
     ),
     HIGH(
         level = 2,
-        maxParticles = 160,
-        maxTrackMarks = 200,
+        maxParticles = 175,
+        maxTrackMarks = 210,
         drawShadows = true,
         drawDecorDetails = true,
-        drawCanopyPass = true
+        drawCanopyPass = true,
+        useAntiAlias = true,
+        drawTracers = true,
+        drawFloatingText = true,
+        drawHazardRings = true,
+        drawVignette = true
     );
 
     companion object {
@@ -51,11 +71,12 @@ data class GameSettings(
     val graphicsQuality: GraphicsQuality = GraphicsQuality.MEDIUM,
     val controlSensitivity: Float = 1.0f,
     val bestScore: Int = 0,
-    val bestWave: Int = 1
+    val bestWave: Int = 1,
+    val lastScore: Int = 0
 )
 
 /**
- * Lightweight SharedPreferences-backed settings and high-score store.
+ * Lightweight SharedPreferences-backed settings and score store.
  * Strictly offline and local to the device.
  */
 class SettingsManager(context: Context) {
@@ -73,7 +94,8 @@ class SettingsManager(context: Context) {
             graphicsQuality = GraphicsQuality.fromStored(prefs.getString(KEY_QUALITY, null)),
             controlSensitivity = prefs.getFloat(KEY_SENSITIVITY, 1.0f).coerceIn(0.5f, 1.8f),
             bestScore = prefs.getInt(KEY_BEST_SCORE, 0).coerceAtLeast(0),
-            bestWave = prefs.getInt(KEY_BEST_WAVE, 1).coerceAtLeast(1)
+            bestWave = prefs.getInt(KEY_BEST_WAVE, 1).coerceAtLeast(1),
+            lastScore = prefs.getInt(KEY_LAST_SCORE, 0).coerceAtLeast(0)
         )
     }
 
@@ -98,17 +120,52 @@ class SettingsManager(context: Context) {
         _settings.value = _settings.value.copy(controlSensitivity = clamped)
     }
 
-    fun recordMatchResult(score: Int, wave: Int): Boolean {
+    /**
+     * Immediately persists live player score changes so closing the app or switching
+     * difficulty/graphics never loses earned score progress.
+     */
+    fun saveLiveScore(score: Int, wave: Int) {
+        val safeScore = score.coerceAtLeast(0)
+        val safeWave = wave.coerceAtLeast(1)
         val current = _settings.value
-        val newBestScore = maxOf(current.bestScore, score)
-        val newBestWave = maxOf(current.bestWave, wave)
-        val isNewRecord = score > current.bestScore && score > 0
-        if (newBestScore != current.bestScore || newBestWave != current.bestWave) {
+        val newBestScore = maxOf(current.bestScore, safeScore)
+        val newBestWave = maxOf(current.bestWave, safeWave)
+        val shouldUpdateLast = safeScore > 0 && safeScore != current.lastScore
+        if (newBestScore != current.bestScore || newBestWave != current.bestWave || shouldUpdateLast) {
+            val editor = prefs.edit()
+                .putInt(KEY_BEST_SCORE, newBestScore)
+                .putInt(KEY_BEST_WAVE, newBestWave)
+            if (safeScore > 0) {
+                editor.putInt(KEY_LAST_SCORE, safeScore)
+            }
+            editor.apply()
+            _settings.value = current.copy(
+                bestScore = newBestScore,
+                bestWave = newBestWave,
+                lastScore = if (safeScore > 0) safeScore else current.lastScore
+            )
+        }
+    }
+
+    fun recordMatchResult(score: Int, wave: Int): Boolean {
+        val safeScore = score.coerceAtLeast(0)
+        val safeWave = wave.coerceAtLeast(1)
+        val current = _settings.value
+        val newBestScore = maxOf(current.bestScore, safeScore)
+        val newBestWave = maxOf(current.bestWave, safeWave)
+        val isNewRecord = safeScore > current.bestScore && safeScore > 0
+        val newLastScore = if (safeScore > 0) safeScore else current.lastScore
+        if (newBestScore != current.bestScore || newBestWave != current.bestWave || newLastScore != current.lastScore) {
             prefs.edit()
                 .putInt(KEY_BEST_SCORE, newBestScore)
                 .putInt(KEY_BEST_WAVE, newBestWave)
+                .putInt(KEY_LAST_SCORE, newLastScore)
                 .apply()
-            _settings.value = current.copy(bestScore = newBestScore, bestWave = newBestWave)
+            _settings.value = current.copy(
+                bestScore = newBestScore,
+                bestWave = newBestWave,
+                lastScore = newLastScore
+            )
         }
         return isNewRecord
     }
@@ -126,5 +183,6 @@ class SettingsManager(context: Context) {
         private const val KEY_SENSITIVITY = "control_sensitivity"
         private const val KEY_BEST_SCORE = "best_score"
         private const val KEY_BEST_WAVE = "best_wave"
+        private const val KEY_LAST_SCORE = "last_score"
     }
 }
